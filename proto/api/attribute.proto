@@ -54,6 +54,7 @@ message Attribute {
     LargeCommunitiesAttribute large_communities = 21;
     LsAttribute ls = 22;
     PrefixSID prefix_sid = 23;
+    OnlyToCustomerAttribute only_to_customer = 24;
   }
 }
 
@@ -375,6 +376,10 @@ message LargeCommunity {
 
 message LargeCommunitiesAttribute {
   repeated LargeCommunity communities = 1;
+}
+
+message OnlyToCustomerAttribute {
+  uint32 asn = 1;
 }
 
 message LsNodeFlags {

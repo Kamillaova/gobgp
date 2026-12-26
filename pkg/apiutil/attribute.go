@@ -307,6 +307,8 @@ func UnmarshalAttribute(attr *api.Attribute) (bgp.PathAttributeInterface, error)
 			communities = append(communities, bgp.NewLargeCommunity(c.GlobalAdmin, c.LocalData1, c.LocalData2))
 		}
 		return bgp.NewPathAttributeLargeCommunities(communities), nil
+	case *api.Attribute_OnlyToCustomer:
+		return bgp.NewPathAttributeOnlyToCustomer(a.OnlyToCustomer.Asn), nil
 	case *api.Attribute_PrefixSid:
 		return UnmarshalPrefixSID(a.PrefixSid)
 	case *api.Attribute_Ls:
@@ -3270,6 +3272,12 @@ func NewLargeCommunitiesAttributeFromNative(a *bgp.PathAttributeLargeCommunities
 	}, nil
 }
 
+func NewOnlyToCustomerAttributeFromNative(a *bgp.PathAttributeOnlyToCustomer) (*api.OnlyToCustomerAttribute, error) {
+	return &api.OnlyToCustomerAttribute{
+		Asn: a.Value,
+	}, nil
+}
+
 func stringOrDefault(s *string) string {
 	if s == nil {
 		return ""
@@ -3700,6 +3708,12 @@ func MarshalPathAttributes(attrList []bgp.PathAttributeInterface) ([]*api.Attrib
 				return nil, err
 			}
 			attribute.Attr = &api.Attribute_LargeCommunities{LargeCommunities: v}
+		case *bgp.PathAttributeOnlyToCustomer:
+			v, err := NewOnlyToCustomerAttributeFromNative(a)
+			if err != nil {
+				return nil, err
+			}
+			attribute.Attr = &api.Attribute_OnlyToCustomer{OnlyToCustomer: v}
 		case *bgp.PathAttributeLs:
 			v, err := NewLsAttributeFromNative(a)
 			if err != nil {
