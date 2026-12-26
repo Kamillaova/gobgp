@@ -463,6 +463,8 @@ class BGPContainer(Container):
         ls=False,
         tcp_ao=None,
         timers=None,
+        local_role=None,
+        local_role_strict=False,
     ):
         neigh_addr = ''
         local_addr = ''
@@ -515,7 +517,9 @@ class BGPContainer(Container):
                             'bind_interface': bind_interface,
                             'ls': ls,
                             'tcp_ao': tcp_ao,
-                            'timers': timers or {}}
+                            'timers': timers or {},
+                            'local_role': local_role,
+                            'local_role_strict': local_role_strict}
         if self.is_running and reload_config:
             self.create_config()
             self.reload_config()
