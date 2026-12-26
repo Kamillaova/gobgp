@@ -108,6 +108,12 @@ func setDefaultNeighborConfigValuesWithViper(v *viper.Viper, n *Neighbor, g *Glo
 			return fmt.Errorf("can't set replace-peer-as for iBGP peer")
 		}
 	}
+	if n.Config.LocalRole != "" && n.Config.RoleMode == "" {
+		n.Config.RoleMode = BGP_ROLE_MODE_STRICT
+	}
+	if err := validateLocalRole(n, g); err != nil {
+		return err
+	}
 
 	if !n.State.NeighborAddress.IsValid() {
 		n.State.NeighborAddress = n.Config.NeighborAddress
@@ -312,6 +318,30 @@ func SetPeerGroupStateValues(pg *PeerGroup, g *Global) error {
 	return nil
 }
 
+func validateLocalRole(n *Neighbor, g *Global) error {
+	if n.Config.LocalRole == "" {
+		if n.Config.RoleMode != "" {
+			return fmt.Errorf("role-mode requires local-role")
+		}
+		return nil
+	}
+	if err := n.Config.LocalRole.Validate(); err != nil {
+		return fmt.Errorf("invalid local-role: %q", n.Config.LocalRole)
+	}
+	if err := n.Config.RoleMode.Validate(); err != nil {
+		return fmt.Errorf("invalid role-mode: %q", n.Config.RoleMode)
+	}
+	if n.Config.PeerType == PEER_TYPE_INTERNAL {
+		return fmt.Errorf("can't set local-role for iBGP peer")
+	}
+	// RFC 9234 Section 5: roles "are NOT RECOMMENDED to be used between
+	// autonomous systems in an AS Confederation".
+	if g.IsConfederationMember(n.Config.PeerAs) {
+		return fmt.Errorf("can't set local-role for a peer in the confederation")
+	}
+	return nil
+}
+
 func getLocalAsForPeer(g *Global, peerAs uint32) uint32 {
 	if g.Confederation.Config.Enabled && !g.IsConfederation(peerAs) {
 		return g.Confederation.Config.Identifier
@@ -490,6 +520,15 @@ func setDefaultConfigValuesWithViper(v *viper.Viper, b *BgpConfigSet) error {
 	}
 	if b.Zebra.Config.NexthopTriggerDelay == 0 {
 		b.Zebra.Config.NexthopTriggerDelay = 5
+	}
+
+	for _, pg := range b.PeerGroups {
+		if role := pg.Config.LocalRole; role != "" && role.Validate() != nil {
+			return fmt.Errorf("invalid local-role of peer-group %s: %q", pg.Config.PeerGroupName, role)
+		}
+		if mode := pg.Config.RoleMode; mode != "" && mode.Validate() != nil {
+			return fmt.Errorf("invalid role-mode of peer-group %s: %q", pg.Config.PeerGroupName, mode)
+		}
 	}
 
 	list, err := extractArray(v.Get("neighbors"))

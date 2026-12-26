@@ -777,6 +777,16 @@ message PeerConf {
   bool admin_down = 15;
   bool send_software_version = 16;
   bool allow_aspath_loop_local = 17;
+  BgpRole local_role = 18;
+  BgpRoleMode role_mode = 19;
+}
+
+// BgpRoleMode tells whether the neighbor has to send its BGP Role. UNSPECIFIED
+// is STRICT.
+enum BgpRoleMode {
+  BGP_ROLE_MODE_UNSPECIFIED = 0;
+  BGP_ROLE_MODE_STRICT = 1;
+  BGP_ROLE_MODE_LOOSE = 2;
 }
 
 message PeerGroupConf {
@@ -793,6 +803,8 @@ message PeerGroupConf {
   uint32 allow_own_asn = 11;
   bool replace_peer_asn = 12;
   bool allow_aspath_loop_local = 13;
+  BgpRole local_role = 14;
+  BgpRoleMode role_mode = 15;
 }
 
 message PeerGroupState {
@@ -877,6 +889,7 @@ message PeerState {
     DISCONNECT_REASON_HARD_RESET = 11;
     DISCONNECT_REASON_DECONFIGURED = 12;
     DISCONNECT_REASON_BAD_PEER_AS = 13;
+    DISCONNECT_REASON_ROLE_MISMATCH = 14;
   }
   DisconnectReason disconnect_reason = 21;
   string disconnect_message = 22;
