@@ -8,6 +8,7 @@ This page explains how to set the BGP Role of a neighbor in accordance with
 - [Prerequisite](#prerequisite)
 - [Configuration](#configuration)
 - [Session establishment](#session-establishment)
+- [Route leak prevention](#route-leak-prevention)
 - [Verification](#verification)
 
 ## Prerequisite
@@ -69,6 +70,50 @@ neighbors that send their role, set `local-role-strict`:
     local-role-strict = true
 ```
 
+## Route leak prevention
+
+A route from a provider, a lateral peer or a route server must not be sent to
+another one of them. GoBGP marks such a route with the Only to Customer (OTC)
+attribute, and uses the attribute to filter routes:
+
+| local-role              | routes from the neighbor                                                                             | routes to the neighbor                                                    |
+|-------------------------|------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------|
+| `customer`, `rs-client` | OTC with the AS of the neighbor is added if there is none                                            | not sent if they have OTC                                                 |
+| `provider`, `rs`        | rejected if they have OTC                                                                            | OTC with the local AS is added if there is none                           |
+| `peer`                  | rejected if they have OTC with another AS, OTC with the AS of the neighbor is added if there is none | not sent if they have OTC, otherwise OTC with the local AS is added       |
+
+This applies to IPv4 and IPv6 unicast routes only. It does not need the neighbor
+to support RFC 9234.
+
+Set `local-role` for every provider, lateral peer and route server. A route from
+a neighbor without `local-role` does not get the attribute, so it can still be
+sent to a provider.
+
+A rejected route is not used, but `gobgp neighbor <neighbor address> adj-in`
+still shows it.
+
+For example, this router has two providers. It does not send the routes from one
+provider to the other, and no policy is needed for that. Its own routes are sent
+to both.
+
+```toml
+[global.config]
+  as = 65001
+  router-id = "10.0.0.1"
+
+[[neighbors]]
+  [neighbors.config]
+    neighbor-address = "10.0.0.2"
+    peer-as = 65002
+    local-role = "customer"
+
+[[neighbors]]
+  [neighbors.config]
+    neighbor-address = "10.0.0.3"
+    peer-as = 65003
+    local-role = "customer"
+```
+
 ## Verification
 
 `gobgp neighbor` shows the roles that were sent and received.
@@ -83,4 +128,12 @@ BGP neighbor is 10.0.0.2, remote AS 65002
       Local: customer
       Remote: provider
 ...(snip)...
+```
+
+The OTC attribute is in the attributes of a route.
+
+```bash
+$ gobgp global rib
+   Network              Next Hop             AS_PATH              Age        Attrs
+*> 0.0.0.0/0            10.0.0.2             65002                00:00:05   [{Origin: i} {OnlyToCustomer: 65002}]
 ```
