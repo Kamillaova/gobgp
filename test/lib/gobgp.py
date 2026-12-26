@@ -470,6 +470,12 @@ class GoBGPContainer(BGPContainer):
             if info['local_as']:
                 n['config']['local-as'] = info['local_as']
 
+            if info['local_role']:
+                n['config']['local-role'] = info['local_role']
+
+            if info['role_mode']:
+                n['config']['role-mode'] = info['role_mode']
+
             if info['prefix_limit']:
                 for v in afi_safi_list:
                     v['prefix-limit'] = {'config': {'max-prefixes': info['prefix_limit'], 'shutdown-threshold-pct': 80}}
