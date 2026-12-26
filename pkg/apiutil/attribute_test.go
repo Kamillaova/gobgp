@@ -2076,6 +2076,20 @@ func Test_LargeCommunitiesAttribute(t *testing.T) {
 	assert.True(proto.Equal(input, output))
 }
 
+func Test_OnlyToCustomerAttribute(t *testing.T) {
+	native := []bgp.PathAttributeInterface{bgp.NewPathAttributeOnlyToCustomer(4200000001)}
+
+	attrs, err := MarshalPathAttributes(native)
+	require.NoError(t, err)
+	require.Len(t, attrs, 1)
+	require.NotNil(t, attrs[0].GetOnlyToCustomer())
+	assert.Equal(t, uint32(4200000001), attrs[0].GetOnlyToCustomer().Asn)
+
+	output, err := UnmarshalPathAttributes(attrs)
+	require.NoError(t, err)
+	assert.Equal(t, native, output)
+}
+
 func Test_UnknownAttribute(t *testing.T) {
 	assert := assert.New(t)
 

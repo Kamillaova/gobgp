@@ -9511,3 +9511,68 @@ func TestLabeledPrefixConstructorsMask(t *testing.T) {
 		require.Equal(t, masked, decodedVPN.(*LabeledVPNIPAddrPrefix).Prefix, s)
 	}
 }
+
+func updateWithOnlyToCustomer(flags byte, value []byte) []byte {
+	attrs := []byte{
+		0x40, 0x01, 0x01, 0x00, // ORIGIN
+		0x40, 0x02, 0x00, // AS_PATH
+		0x40, 0x03, 0x04, 0x0a, 0x00, 0x00, 0x01, // NEXT_HOP
+		flags, 0x23, byte(len(value)),
+	}
+	attrs = append(attrs, value...)
+	buf := []byte{0x00, 0x00, 0x00, byte(len(attrs))}
+	buf = append(buf, attrs...)
+	return append(buf, 0x18, 0xc0, 0x00, 0x02) // 192.0.2.0/24
+}
+
+func TestPathAttributeOnlyToCustomer(t *testing.T) {
+	const as = 4200000001
+	value := []byte{0xfa, 0x56, 0xea, 0x01}
+
+	// RFC 4271 Section 5: a received Partial bit must not be cleared.
+	for _, flags := range []byte{0xc0, 0xe0} {
+		data := updateWithOnlyToCustomer(flags, value)
+		update := &BGPUpdate{}
+		require.NoError(t, update.DecodeFromBytes(data))
+		require.Len(t, update.PathAttributes, 4)
+		require.IsType(t, &PathAttributeOnlyToCustomer{}, update.PathAttributes[3])
+		assert.Equal(t, uint32(as), update.PathAttributes[3].(*PathAttributeOnlyToCustomer).Value)
+
+		buf, err := update.Serialize()
+		require.NoError(t, err)
+		assert.Equal(t, data, buf)
+	}
+
+	a := NewPathAttributeOnlyToCustomer(as)
+	buf, err := a.Serialize()
+	require.NoError(t, err)
+	assert.Equal(t, append([]byte{0xc0, 0x23, 0x04}, value...), buf)
+	assert.Equal(t, len(buf), a.Len())
+	assert.Equal(t, "{OnlyToCustomer: 4200000001}", a.String())
+}
+
+// RFC 9234 Section 5: "The OTC Attribute is considered malformed if the length value is not 4."
+func TestPathAttributeOnlyToCustomerMalformed(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		value []byte
+	}{
+		{"empty", nil},
+		{"two octets", []byte{0xfd, 0xe8}},
+		{"eight octets", []byte{0x00, 0x00, 0xfd, 0xe8, 0x00, 0x00, 0xfd, 0xe9}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			update := &BGPUpdate{}
+			err := update.DecodeFromBytes(updateWithOnlyToCustomer(0xc0, tt.value))
+			require.Error(t, err)
+			assert.Equal(t, ERROR_HANDLING_TREAT_AS_WITHDRAW, err.(*MessageError).ErrorHandling)
+			require.Len(t, update.NLRI, 1)
+		})
+	}
+}
+
+func TestPathAttributeOnlyToCustomerNonTransitive(t *testing.T) {
+	err := (&BGPUpdate{}).DecodeFromBytes(updateWithOnlyToCustomer(0x80, []byte{0x00, 0x00, 0xfd, 0xe8}))
+	require.Error(t, err)
+	assert.Equal(t, uint8(BGP_ERROR_SUB_ATTRIBUTE_FLAGS_ERROR), err.(*MessageError).SubTypeCode)
+}

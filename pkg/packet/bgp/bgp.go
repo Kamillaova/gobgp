@@ -12576,9 +12576,10 @@ const (
 	BGP_ATTR_TYPE_AIGP                     // = 26
 	_
 	_
-	BGP_ATTR_TYPE_LS                          // = 29
-	BGP_ATTR_TYPE_LARGE_COMMUNITY BGPAttrType = 32
-	BGP_ATTR_TYPE_PREFIX_SID      BGPAttrType = 40
+	BGP_ATTR_TYPE_LS                           // = 29
+	BGP_ATTR_TYPE_LARGE_COMMUNITY  BGPAttrType = 32
+	BGP_ATTR_TYPE_ONLY_TO_CUSTOMER BGPAttrType = 35
+	BGP_ATTR_TYPE_PREFIX_SID       BGPAttrType = 40
 )
 
 // NOTIFICATION Error Code  RFC 4271 4.5.
@@ -12781,6 +12782,7 @@ var PathAttrFlags map[BGPAttrType]BGPAttrFlag = map[BGPAttrType]BGPAttrFlag{
 	BGP_ATTR_TYPE_IP6_EXTENDED_COMMUNITIES: BGP_ATTR_FLAG_TRANSITIVE | BGP_ATTR_FLAG_OPTIONAL,
 	BGP_ATTR_TYPE_AIGP:                     BGP_ATTR_FLAG_OPTIONAL,
 	BGP_ATTR_TYPE_LARGE_COMMUNITY:          BGP_ATTR_FLAG_TRANSITIVE | BGP_ATTR_FLAG_OPTIONAL,
+	BGP_ATTR_TYPE_ONLY_TO_CUSTOMER:         BGP_ATTR_FLAG_TRANSITIVE | BGP_ATTR_FLAG_OPTIONAL,
 	BGP_ATTR_TYPE_LS:                       BGP_ATTR_FLAG_OPTIONAL,
 	BGP_ATTR_TYPE_PREFIX_SID:               BGP_ATTR_FLAG_TRANSITIVE | BGP_ATTR_FLAG_OPTIONAL,
 }
@@ -17641,6 +17643,57 @@ func NewPathAttributeLargeCommunities(values []*LargeCommunity) *PathAttributeLa
 	}
 }
 
+type PathAttributeOnlyToCustomer struct {
+	PathAttribute
+	Value uint32
+}
+
+func (p *PathAttributeOnlyToCustomer) DecodeFromBytes(data []byte, options ...*MarshallingOption) error {
+	value, err := p.PathAttribute.DecodeFromBytes(data, options...)
+	if err != nil {
+		return err
+	}
+	if p.Length != 4 {
+		eCode := uint8(BGP_ERROR_UPDATE_MESSAGE_ERROR)
+		eSubCode := uint8(BGP_ERROR_SUB_ATTRIBUTE_LENGTH_ERROR)
+		return NewMessageError(eCode, eSubCode, nil, "only to customer length isn't correct")
+	}
+	p.Value = binary.BigEndian.Uint32(value)
+	return nil
+}
+
+func (p *PathAttributeOnlyToCustomer) Serialize(options ...*MarshallingOption) ([]byte, error) {
+	var buf [4]byte
+	binary.BigEndian.PutUint32(buf[:], p.Value)
+	return p.PathAttribute.Serialize(buf[:], options...)
+}
+
+func (p *PathAttributeOnlyToCustomer) String() string {
+	return "{OnlyToCustomer: " + strconv.FormatUint(uint64(p.Value), 10) + "}"
+}
+
+func (p *PathAttributeOnlyToCustomer) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		Type  BGPAttrType `json:"type"`
+		Value uint32      `json:"value"`
+	}{
+		Type:  p.GetType(),
+		Value: p.Value,
+	})
+}
+
+func NewPathAttributeOnlyToCustomer(as uint32) *PathAttributeOnlyToCustomer {
+	t := BGP_ATTR_TYPE_ONLY_TO_CUSTOMER
+	return &PathAttributeOnlyToCustomer{
+		PathAttribute: PathAttribute{
+			Flags:  PathAttrFlags[t],
+			Type:   t,
+			Length: 4,
+		},
+		Value: as,
+	}
+}
+
 type PathAttributeUnknown struct {
 	PathAttribute
 	Value []byte
@@ -17787,6 +17840,8 @@ func GetPathAttribute(data []byte) (PathAttributeInterface, error) {
 		return &PathAttributeAigp{}, nil
 	case BGP_ATTR_TYPE_LARGE_COMMUNITY:
 		return &PathAttributeLargeCommunities{}, nil
+	case BGP_ATTR_TYPE_ONLY_TO_CUSTOMER:
+		return &PathAttributeOnlyToCustomer{}, nil
 	case BGP_ATTR_TYPE_LS:
 		return &PathAttributeLs{}, nil
 	case BGP_ATTR_TYPE_PREFIX_SID:
@@ -18431,6 +18486,8 @@ func getErrorHandlingFromPathAttribute(t BGPAttrType) ErrorHandling {
 	case BGP_ATTR_TYPE_PMSI_TUNNEL:
 		return ERROR_HANDLING_TREAT_AS_WITHDRAW
 	case BGP_ATTR_TYPE_LARGE_COMMUNITY:
+		return ERROR_HANDLING_TREAT_AS_WITHDRAW
+	case BGP_ATTR_TYPE_ONLY_TO_CUSTOMER:
 		return ERROR_HANDLING_TREAT_AS_WITHDRAW
 	case BGP_ATTR_TYPE_TUNNEL_ENCAP:
 		return ERROR_HANDLING_ATTRIBUTE_DISCARD
