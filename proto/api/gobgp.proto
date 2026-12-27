@@ -777,6 +777,9 @@ message PeerConf {
   bool admin_down = 15;
   bool send_software_version = 16;
   bool allow_aspath_loop_local = 17;
+  BgpRole local_role = 18;
+  // Reject the session when the neighbor does not send its role.
+  bool local_role_strict = 19;
 }
 
 message PeerGroupConf {
@@ -793,6 +796,9 @@ message PeerGroupConf {
   uint32 allow_own_asn = 11;
   bool replace_peer_asn = 12;
   bool allow_aspath_loop_local = 13;
+  BgpRole local_role = 14;
+  // Reject the session when the neighbor does not send its role.
+  bool local_role_strict = 15;
 }
 
 message PeerGroupState {
@@ -877,6 +883,7 @@ message PeerState {
     DISCONNECT_REASON_HARD_RESET = 11;
     DISCONNECT_REASON_DECONFIGURED = 12;
     DISCONNECT_REASON_BAD_PEER_AS = 13;
+    DISCONNECT_REASON_ROLE_MISMATCH = 14;
   }
   DisconnectReason disconnect_reason = 21;
   string disconnect_message = 22;

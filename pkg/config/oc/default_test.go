@@ -15,7 +15,9 @@
 package oc
 
 import (
+	"fmt"
 	"net/netip"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -536,4 +538,81 @@ func TestSetDefaultNeighborConfigValuesIPv4MappedAddress(t *testing.T) {
 	assert.Equal(t, netip.MustParseAddr("0.0.0.0"), n.Transport.Config.LocalAddress)
 	require.Len(t, n.AfiSafis, 1)
 	assert.Equal(t, AFI_SAFI_TYPE_IPV4_UNICAST, n.AfiSafis[0].Config.AfiSafiName)
+}
+
+func TestSetDefaultNeighborConfigValuesLocalRole(t *testing.T) {
+	global := &Global{
+		Config: GlobalConfig{As: 65000},
+		Confederation: Confederation{Config: ConfederationConfig{
+			Enabled: true, Identifier: 100, MemberAsList: []uint32{65010},
+		}},
+	}
+	for _, tt := range []struct {
+		name   string
+		peerAs uint32
+		role   BgpRole
+		strict bool
+		group  *PeerGroupConfig
+		err    string
+		want   BgpRole
+	}{
+		{name: "external", peerAs: 65001, role: BGP_ROLE_CUSTOMER, strict: true, want: BGP_ROLE_CUSTOMER},
+		{name: "unknown peer AS", role: BGP_ROLE_CUSTOMER, want: BGP_ROLE_CUSTOMER},
+		{name: "from the peer group", peerAs: 65001, group: &PeerGroupConfig{LocalRole: BGP_ROLE_PEER}, want: BGP_ROLE_PEER},
+		{name: "neighbor wins over the peer group", peerAs: 65001, role: BGP_ROLE_CUSTOMER, group: &PeerGroupConfig{LocalRole: BGP_ROLE_PEER}, want: BGP_ROLE_CUSTOMER},
+		{name: "strict from the neighbor, role from the peer group", peerAs: 65001, strict: true, group: &PeerGroupConfig{LocalRole: BGP_ROLE_PEER}, want: BGP_ROLE_PEER},
+		{name: "none", peerAs: 65001},
+		{name: "strict without a role", peerAs: 65001, strict: true, err: "local-role-strict requires local-role"},
+		{name: "misspelled", peerAs: 65001, role: "custmer", err: `invalid local-role: "custmer"`},
+		{name: "misspelled in the peer group", peerAs: 65001, group: &PeerGroupConfig{LocalRole: "custmer"}, err: `invalid local-role: "custmer"`},
+		{name: "internal", peerAs: 100, role: BGP_ROLE_CUSTOMER, err: "iBGP peer"},
+		{name: "confederation member", peerAs: 65010, role: BGP_ROLE_CUSTOMER, err: "peer in the confederation"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			n := &Neighbor{Config: NeighborConfig{
+				NeighborAddress: netip.MustParseAddr(testNeighborAddress),
+				PeerAs:          tt.peerAs,
+				LocalRole:       tt.role,
+				LocalRoleStrict: tt.strict,
+			}}
+			if tt.peerAs == 100 {
+				n.Config.LocalAs = 100
+			}
+			var pg *PeerGroup
+			if tt.group != nil {
+				pg = &PeerGroup{Config: *tt.group}
+			}
+			err := SetDefaultNeighborConfigValues(n, pg, global)
+			if tt.err != "" {
+				require.ErrorContains(t, err, tt.err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, n.Config.LocalRole)
+			assert.Equal(t, tt.strict, n.Config.LocalRoleStrict)
+		})
+	}
+}
+
+func TestReadConfigPeerGroupLocalRole(t *testing.T) {
+	// No neighbor that would check the role of its peer group.
+	const config = `
+[global.config]
+  as = 65000
+  router-id = "192.0.2.254"
+[[peer-groups]]
+  [peer-groups.config]
+    peer-group-name = "leaves"
+    local-role = "%s"
+[[dynamic-neighbors]]
+  [dynamic-neighbors.config]
+    prefix = "192.0.2.0/24"
+    peer-group = "leaves"
+`
+	c, err := ReadConfig(strings.NewReader(fmt.Sprintf(config, BGP_ROLE_CUSTOMER)), "toml")
+	require.NoError(t, err)
+	assert.Equal(t, BGP_ROLE_CUSTOMER, c.PeerGroups[0].Config.LocalRole)
+
+	_, err = ReadConfig(strings.NewReader(fmt.Sprintf(config, "custmer")), "toml")
+	assert.EqualError(t, err, `invalid local-role of peer-group leaves: "custmer"`)
 }

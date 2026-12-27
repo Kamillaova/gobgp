@@ -746,6 +746,9 @@ func filterpath(peer *peer, path *table.Path) *table.Path {
 	if !peer.isRouteServerClient() && !path.IsLocal() && !path.IsWithdraw && rejectedByWellKnownCommunities(peer, path) {
 		return nil
 	}
+	if peer.peerInfo.Load().IsOnlyToCustomer(path) {
+		return nil
+	}
 	return path
 }
 
@@ -3540,7 +3543,7 @@ func (s *BgpServer) softResetIn(addr string, family bgp.Family) error {
 		loopGlobals := peer.loopCheckGlobals(s.rrClusterIDs)
 		info := peer.peerInfo.Load()
 		for _, path := range paths {
-			rejected := peer.detectsLoop(path, loopGlobals) || peer.hasOwnNexthop(path, info)
+			rejected := peer.detectsLoop(path, loopGlobals) || peer.hasOwnNexthop(path, info) || peer.isRouteLeak(path, info)
 			path, withdrawals := peer.adjRibIn.SetRejected(path, rejected)
 			pathList = append(pathList, withdrawals...)
 			if !path.IsRejected() {
@@ -5716,6 +5719,8 @@ func convertFSMStateReasonToAPI(stateReason *fsmStateReason, graceful bool) (api
 		disconnectReason = api.PeerState_DISCONNECT_REASON_DECONFIGURED
 	case fsmBadPeerAS:
 		disconnectReason = api.PeerState_DISCONNECT_REASON_BAD_PEER_AS
+	case fsmRoleMismatch:
+		disconnectReason = api.PeerState_DISCONNECT_REASON_ROLE_MISMATCH
 	case fsmAdminReset:
 		if stateReason.BGPNotification != nil {
 			disconnectReason = api.PeerState_DISCONNECT_REASON_NOTIFICATION_SENT
